@@ -139,7 +139,12 @@ cdi.o : compile_cdi
 	mv cdi.cxx cdi.cxxout
 	rm -f cdi.d
 
-compile_cdi: config.hxx $(OPENMRNPATH)/src/openlcb/CompileCdiMain.cxx
+CDI_EXT_FILE := $(wildcard cdi_ext_config.hxx)
+ifneq ($(CDI_EXT_FILE),)
+CDIEXTRA += -DHAVE_CDI_EXTENSIONS
+endif
+
+compile_cdi: config.hxx $(OPENMRNPATH)/src/openlcb/CompileCdiMain.cxx $(CDI_EXT_FILE)
 	g++ -o $@ -I. -I$(OPENMRNPATH)/src -I$(OPENMRNPATH)/include $(CDIEXTRA)  --std=c++14 -MMD -MF $@.d $(CXXFLAGSEXTRA) $(OPENMRNPATH)/src/openlcb/CompileCdiMain.cxx
 
 config.hxx: Revision.hxxout

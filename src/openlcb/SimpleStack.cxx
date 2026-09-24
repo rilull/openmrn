@@ -169,14 +169,24 @@ void SimpleStackBase::default_start_node()
         additionalComponents_.emplace_back(space);
     }
 #endif // OPENMRN_HAVE_POSIX_FD
-    size_t cdi_size = strlen(CDI_DATA);
-    if (cdi_size > 0)
+    if (customCdiSpace_)
     {
-        auto *space = new ReadOnlyMemoryBlock(
-            reinterpret_cast<const uint8_t *>(&CDI_DATA), cdi_size + 1);
         memoryConfigHandler_.registry()->insert(
-            node(), MemoryConfigDefs::SPACE_CDI, space);
-        additionalComponents_.emplace_back(space);
+            node(), MemoryConfigDefs::SPACE_CDI, customCdiSpace_);
+        additionalComponents_.emplace_back(customCdiSpace_);
+        customCdiSpace_ = nullptr;
+    }
+    else
+    {
+        size_t cdi_size = strlen(CDI_DATA);
+        if (cdi_size > 0)
+        {
+            auto *space = new ReadOnlyMemoryBlock(
+                reinterpret_cast<const uint8_t *>(&CDI_DATA), cdi_size + 1);
+            memoryConfigHandler_.registry()->insert(
+                node(), MemoryConfigDefs::SPACE_CDI, space);
+            additionalComponents_.emplace_back(space);
+        }
     }
 #if OPENMRN_HAVE_POSIX_FD
     if (CONFIG_FILENAME != nullptr)

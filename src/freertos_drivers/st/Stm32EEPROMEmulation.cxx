@@ -50,7 +50,7 @@ const size_t EEPROMEmulation::BYTES_PER_BLOCK = 2;
 const size_t Stm32EEPROMEmulation::PAGE_SIZE = 0x800;
 const size_t EEPROMEmulation::BLOCK_SIZE = 4;
 const size_t EEPROMEmulation::BYTES_PER_BLOCK = 2;
-#elif defined(STM32L432xx) || defined(STM32L431xx)
+#elif defined(STM32L432xx) || defined(STM32L431xx) || defined(STM32L451xx)
 const size_t Stm32EEPROMEmulation::PAGE_SIZE = 0x800;
 const size_t EEPROMEmulation::BLOCK_SIZE = 8;
 const size_t EEPROMEmulation::BYTES_PER_BLOCK = 4;

@@ -5,6 +5,10 @@ using std::string;
 #include "openlcb/ConfigRepresentation.hxx"
 #include "config.hxx"
 
+#ifdef HAVE_CDI_EXTENSIONS
+#include "cdi_ext_config.hxx"
+#endif
+
 #include "utils/StringPrintf.cxx"
 #include "utils/FileUtils.cxx"
 
@@ -83,5 +87,8 @@ int main(int argc, char *argv[])
         printf("%u, ", o);
     }
     printf("0};\n}  // namespace openlcb\n");
+#ifdef HAVE_CDI_EXTENSIONS
+    render_cdi_extensions();
+#endif
     return 0;
 }

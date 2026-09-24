@@ -275,6 +275,15 @@ public:
     /// bootloader.
     void pip_add_firmware_update_support();
 
+    /// Overrides the CDI memory space that will be registered for space 0xFF.
+    /// Must be called before start_stack() / loop_executor(). The pointed-to
+    /// object must remain valid for the lifetime of the stack.
+    /// @param cdi_space custom CDI memory space (e.g. CompositeCdiMemorySpace)
+    void set_cdi_space(MemorySpace *cdi_space)
+    {
+        customCdiSpace_ = cdi_space;
+    }
+
 protected:
     /// Call this function once after the actual IO ports are set up. Calling
     /// before the executor starts looping is okay.
@@ -321,6 +330,9 @@ protected:
     std::unique_ptr<GCAdapterBase> gcAdapter_;
     /// Stores and keeps ownership of optional components.
     std::vector<std::unique_ptr<Destructable>> additionalComponents_;
+    /// If non-null, this memory space is registered for CDI (space 0xFF)
+    /// instead of the default CDI_DATA symbol. Set via set_cdi_space().
+    MemorySpace *customCdiSpace_ {nullptr};
 };
 
 /// SimpleStack with a CAN-bus based interface and IO functions for CAN-bus.
