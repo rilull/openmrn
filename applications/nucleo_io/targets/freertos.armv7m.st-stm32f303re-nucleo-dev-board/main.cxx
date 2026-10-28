@@ -68,19 +68,26 @@ namespace openlcb
 {
 extern const char CDI_DATA[];
 extern const size_t CDI_SIZE;
-extern const char CDI_EXT_PORTD_DATA[];
-extern const size_t CDI_EXT_PORTD_SIZE;
-extern const char CDI_EXT_PORTE_DATA[];
-extern const size_t CDI_EXT_PORTE_SIZE;
-extern const char CDI_EXT_MCPIOS_DATA[];
-extern const size_t CDI_EXT_MCPIOS_SIZE;
+#define DECLARE_CDI_EXT(NAME)                                              \
+    extern const char NAME##_DATA[];                                       \
+    extern const size_t NAME##_SIZE;                                       \
+    extern const uint16_t NAME##_EVENT_OFFSETS[];
+
+DECLARE_CDI_EXT(CDI_EXT_PORTD_INDIV)
+DECLARE_CDI_EXT(CDI_EXT_PORTD_EXCL)
+DECLARE_CDI_EXT(CDI_EXT_PORTE_INDIV)
+DECLARE_CDI_EXT(CDI_EXT_PORTE_EXCL)
+DECLARE_CDI_EXT(CDI_EXT_MCPIOS1)
+DECLARE_CDI_EXT(CDI_EXT_MCPIOS2)
+DECLARE_CDI_EXT(CDI_EXT_MCPIOS3)
+DECLARE_CDI_EXT(CDI_EXT_MCPIOS4)
+
+#undef DECLARE_CDI_EXT
+
 /// Config-space offsets of every Event ID, zero terminated.
 /// CDI_EVENT_OFFSETS is generated from ConfigDef and therefore covers only
 /// the base segment; each extension segment carries its own array.
 extern const uint16_t CDI_EVENT_OFFSETS[];
-extern const uint16_t CDI_EXT_PORTD_EVENT_OFFSETS[];
-extern const uint16_t CDI_EXT_PORTE_EVENT_OFFSETS[];
-extern const uint16_t CDI_EXT_MCPIOS_EVENT_OFFSETS[];
 } // namespace openlcb
 
 //#define SNIFF_ON_SERIAL
@@ -595,7 +602,7 @@ int appl_main(int argc, char *argv[])
     // factory_reset_all_events() walks the list installed here to assign
     // each event a unique ID derived from the node ID. The statically
     // linked CDI_EVENT_OFFSETS is generated from ConfigDef, which holds
-    // only the base segment, so the extension segments' 272 event slots
+    // only the base segment, so the extension segments' event slots
     // would never be initialized and would all read back identical --
     // producing duplicate event IDs across every exclusive output and
     // MCP line.
@@ -614,9 +621,14 @@ int appl_main(int argc, char *argv[])
             }
         };
         append(openlcb::CDI_EVENT_OFFSETS);
-        append(openlcb::CDI_EXT_PORTD_EVENT_OFFSETS);
-        append(openlcb::CDI_EXT_PORTE_EVENT_OFFSETS);
-        append(openlcb::CDI_EXT_MCPIOS_EVENT_OFFSETS);
+        append(openlcb::CDI_EXT_PORTD_INDIV_EVENT_OFFSETS);
+        append(openlcb::CDI_EXT_PORTD_EXCL_EVENT_OFFSETS);
+        append(openlcb::CDI_EXT_PORTE_INDIV_EVENT_OFFSETS);
+        append(openlcb::CDI_EXT_PORTE_EXCL_EVENT_OFFSETS);
+        append(openlcb::CDI_EXT_MCPIOS1_EVENT_OFFSETS);
+        append(openlcb::CDI_EXT_MCPIOS2_EVENT_OFFSETS);
+        append(openlcb::CDI_EXT_MCPIOS3_EVENT_OFFSETS);
+        append(openlcb::CDI_EXT_MCPIOS4_EVENT_OFFSETS);
         // set_event_offsets() keeps a pointer to the vector's storage, so
         // the terminator must be in place before the call and the vector
         // must not grow afterwards.
@@ -693,15 +705,28 @@ int appl_main(int argc, char *argv[])
     // ----------------------------------------------------------
     auto *cdi_space = new openlcb::CompositeCdiMemorySpace();
 
+#define ADD_CDI_EXT(NAME, ENABLED)                                         \
+    cdi_space->add_piece(                                                  \
+        openlcb::NAME##_DATA, openlcb::NAME##_SIZE - 1, (ENABLED))
+
     cdi_space->add_piece(openlcb::CDI_DATA,
         openlcb::CDI_SIZE - 8, true);
-    cdi_space->add_piece(openlcb::CDI_EXT_PORTD_DATA,
-        openlcb::CDI_EXT_PORTD_SIZE - 1, feat_portd_exclusive != 0);
-    cdi_space->add_piece(openlcb::CDI_EXT_PORTE_DATA,
-        openlcb::CDI_EXT_PORTE_SIZE - 1, feat_porte_exclusive != 0);
-    cdi_space->add_piece(openlcb::CDI_EXT_MCPIOS_DATA,
-        openlcb::CDI_EXT_MCPIOS_SIZE - 1, feat_num_mcpios > 0);
+
+    // Each port shows exactly one of its two presentations.
+    ADD_CDI_EXT(CDI_EXT_PORTD_INDIV, feat_portd_exclusive == 0);
+    ADD_CDI_EXT(CDI_EXT_PORTD_EXCL, feat_portd_exclusive != 0);
+    ADD_CDI_EXT(CDI_EXT_PORTE_INDIV, feat_porte_exclusive == 0);
+    ADD_CDI_EXT(CDI_EXT_PORTE_EXCL, feat_porte_exclusive != 0);
+
+    // One segment per installed pair of MCP23017 chips.
+    ADD_CDI_EXT(CDI_EXT_MCPIOS1, feat_num_mcpios >= 2);
+    ADD_CDI_EXT(CDI_EXT_MCPIOS2, feat_num_mcpios >= 4);
+    ADD_CDI_EXT(CDI_EXT_MCPIOS3, feat_num_mcpios >= 6);
+    ADD_CDI_EXT(CDI_EXT_MCPIOS4, feat_num_mcpios >= 8);
+
     cdi_space->add_piece("</cdi>\n", 7, true);
+
+#undef ADD_CDI_EXT
 
     stack.set_cdi_space(cdi_space);
 
@@ -766,7 +791,8 @@ int appl_main(int argc, char *argv[])
         };
         new openlcb::MultiConfiguredConsumer(stack.node(),
             kPortDGpio, ARRAYSIZE(kPortDGpio),
-            cfg.seg().portd_consumers());
+            openlcb::PortDIndividualExtension(
+                openlcb::PORTD_INDIV_ORIGIN).portd_consumers());
     }
 
     // ----------------------------------------------------------
@@ -798,32 +824,42 @@ int appl_main(int argc, char *argv[])
         };
         new openlcb::MultiConfiguredConsumer(stack.node(),
             kPortEGpio, ARRAYSIZE(kPortEGpio),
-            cfg.seg().porte_consumers());
+            openlcb::PortEIndividualExtension(
+                openlcb::PORTE_INDIV_ORIGIN).porte_consumers());
     }
 
     // ----------------------------------------------------------
     // 9. Conditionally create MCP23017 MultiConfiguredPC and its
     //    dedicated RefreshLoop.
     // ----------------------------------------------------------
-    if (feat_num_mcpios > 0)
+    // MultiConfiguredPC fixes its internal size to the repetition count of
+    // the config group it is handed, so each instance must be given exactly
+    // as many pins as its segment declares. One instance per chip pair means
+    // only the installed chips are registered and polled at all.
     {
-        // MultiConfiguredPC fixes its internal size_ to the repetition
-        // count N of the config group it is given, and only the
-        // producedEvents_ allocation uses the runtime size argument. It
-        // must therefore always be constructed with the full 128-line
-        // array: passing feat_num_mcpios * 16 trips
-        // HASSERT(size == N) and aborts the node, and without that
-        // guard it would under-allocate producedEvents_ and overrun it.
-        //
-        // The feature flag instead controls which physical chips get
-        // init()ed in step 6. Lines belonging to an uninitialized chip
-        // only touch the driver's in-RAM shadow registers; no I2C
-        // traffic is generated because that chip's RefreshTimer is
-        // never started.
-        auto *mcp_pc = new openlcb::MultiConfiguredPC(
-            stack.node(), kMcpGpio, ARRAYSIZE(kMcpGpio),
-            openlcb::McpIoExtension(openlcb::MCPIOS_ORIGIN).ext0_pc());
-        new openlcb::RefreshLoop(stack.node(), {mcp_pc->polling()});
+        std::vector<openlcb::Polling *> mcp_polling;
+
+#define ADD_MCP_PAIR(INDEX, SEGMENT, ORIGIN)                               \
+    if (feat_num_mcpios >= ((INDEX) + 1) * 2)                              \
+    {                                                                      \
+        auto *pc = new openlcb::MultiConfiguredPC(stack.node(),            \
+            kMcpGpio + (INDEX) * openlcb::MCP_LINES_PER_PAIR,              \
+            openlcb::MCP_LINES_PER_PAIR,                                   \
+            openlcb::SEGMENT(openlcb::ORIGIN).ext_pc());                   \
+        mcp_polling.push_back(pc->polling());                              \
+    }
+
+        ADD_MCP_PAIR(0, McpIoExtension1, MCPIOS1_ORIGIN)
+        ADD_MCP_PAIR(1, McpIoExtension2, MCPIOS2_ORIGIN)
+        ADD_MCP_PAIR(2, McpIoExtension3, MCPIOS3_ORIGIN)
+        ADD_MCP_PAIR(3, McpIoExtension4, MCPIOS4_ORIGIN)
+
+#undef ADD_MCP_PAIR
+
+        if (!mcp_polling.empty())
+        {
+            new openlcb::RefreshLoop(stack.node(), mcp_polling);
+        }
     }
 
     // ----------------------------------------------------------

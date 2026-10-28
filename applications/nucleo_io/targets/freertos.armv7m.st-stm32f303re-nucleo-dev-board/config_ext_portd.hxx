@@ -6,15 +6,34 @@
 namespace openlcb
 {
 
-/// NVS origin for the Port D exclusive extension segment.
+/// Port D has two mutually exclusive presentations of the same eight
+/// physical outputs, selected by the portd_exclusive feature flag. Each gets
+/// its own segment so the CDI stream can carry exactly one of them. Both
+/// keep a separate NVS region, so switching modes does not disturb the
+/// configuration stored for the other mode.
+
+/// NVS origin for the Port D independent-outputs segment.
 /// Placed immediately after the base IoBoardSegment.
-static constexpr unsigned PORTD_EXCL_ORIGIN =
+static constexpr unsigned PORTD_INDIV_ORIGIN =
     IoBoardSegment::group_opts().get_segment_offset() + IoBoardSegment::size();
+
+/// Shown when portd_exclusive == 0.
+CDI_GROUP(PortDIndividualExtension,
+    Segment(MemoryConfigDefs::SPACE_CONFIG),
+    Offset(PORTD_INDIV_ORIGIN));
+CDI_GROUP_ENTRY(portd_consumers, PortDConsumers,
+    Name("Port D outputs"),
+    Description("8 independently controlled outputs on port D."),
+    RepName("Line"));
+CDI_GROUP_END();
 
 using ExclusiveGroup4 = RepeatedGroup<ExclusiveConsumerConfig, 4>;
 
-/// Optional CDI segment describing the Port D exclusive output groups.
-/// Included in the CDI stream only when portd_exclusive feature flag is set.
+/// NVS origin for the Port D exclusive-outputs segment.
+static constexpr unsigned PORTD_EXCL_ORIGIN =
+    PORTD_INDIV_ORIGIN + PortDIndividualExtension::size();
+
+/// Shown when portd_exclusive == 1.
 CDI_GROUP(PortDExclusiveExtension,
     Segment(MemoryConfigDefs::SPACE_CONFIG),
     Offset(PORTD_EXCL_ORIGIN));

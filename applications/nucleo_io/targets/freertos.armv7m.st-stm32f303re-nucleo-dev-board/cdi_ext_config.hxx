@@ -2,7 +2,8 @@
 
 /// Included by CompileCdiMain.cxx when HAVE_CDI_EXTENSIONS is defined.
 /// Declares render_cdi_extensions() which emits C++ symbols for each optional
-/// CDI segment fragment.
+/// CDI segment fragment: the rendered XML, its length, its NVS origin, and the
+/// config-space offsets of the Event IDs it contains.
 
 #include <vector>
 
@@ -39,31 +40,29 @@ inline void render_cdi_extensions()
         printf("\n}  // namespace %s\n\n", ns);
     };
 
-    auto collect = [](auto &ext) {
+    /// Renders one extension segment and emits all of its symbols.
+    auto render = [&emit](auto ext, const char *name, unsigned origin) {
+        std::string payload;
+        ext.config_renderer().render_cdi(&payload);
         std::vector<unsigned> events;
         ext.handle_events([&events](unsigned o) { events.push_back(o); });
-        return events;
+        emit("openlcb", name, payload, origin, events);
     };
 
-    {
-        openlcb::PortDExclusiveExtension ext(openlcb::PORTD_EXCL_ORIGIN);
-        std::string payload;
-        ext.config_renderer().render_cdi(&payload);
-        emit("openlcb", "CDI_EXT_PORTD", payload, openlcb::PORTD_EXCL_ORIGIN,
-            collect(ext));
-    }
-    {
-        openlcb::PortEExclusiveExtension ext(openlcb::PORTE_EXCL_ORIGIN);
-        std::string payload;
-        ext.config_renderer().render_cdi(&payload);
-        emit("openlcb", "CDI_EXT_PORTE", payload, openlcb::PORTE_EXCL_ORIGIN,
-            collect(ext));
-    }
-    {
-        openlcb::McpIoExtension ext(openlcb::MCPIOS_ORIGIN);
-        std::string payload;
-        ext.config_renderer().render_cdi(&payload);
-        emit("openlcb", "CDI_EXT_MCPIOS", payload, openlcb::MCPIOS_ORIGIN,
-            collect(ext));
-    }
+    render(openlcb::PortDIndividualExtension(openlcb::PORTD_INDIV_ORIGIN),
+        "CDI_EXT_PORTD_INDIV", openlcb::PORTD_INDIV_ORIGIN);
+    render(openlcb::PortDExclusiveExtension(openlcb::PORTD_EXCL_ORIGIN),
+        "CDI_EXT_PORTD_EXCL", openlcb::PORTD_EXCL_ORIGIN);
+    render(openlcb::PortEIndividualExtension(openlcb::PORTE_INDIV_ORIGIN),
+        "CDI_EXT_PORTE_INDIV", openlcb::PORTE_INDIV_ORIGIN);
+    render(openlcb::PortEExclusiveExtension(openlcb::PORTE_EXCL_ORIGIN),
+        "CDI_EXT_PORTE_EXCL", openlcb::PORTE_EXCL_ORIGIN);
+    render(openlcb::McpIoExtension1(openlcb::MCPIOS1_ORIGIN),
+        "CDI_EXT_MCPIOS1", openlcb::MCPIOS1_ORIGIN);
+    render(openlcb::McpIoExtension2(openlcb::MCPIOS2_ORIGIN),
+        "CDI_EXT_MCPIOS2", openlcb::MCPIOS2_ORIGIN);
+    render(openlcb::McpIoExtension3(openlcb::MCPIOS3_ORIGIN),
+        "CDI_EXT_MCPIOS3", openlcb::MCPIOS3_ORIGIN);
+    render(openlcb::McpIoExtension4(openlcb::MCPIOS4_ORIGIN),
+        "CDI_EXT_MCPIOS4", openlcb::MCPIOS4_ORIGIN);
 }

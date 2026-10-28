@@ -6,13 +6,27 @@
 namespace openlcb
 {
 
-/// NVS origin for the Port E exclusive extension segment.
-/// Placed immediately after the Port D exclusive extension.
-static constexpr unsigned PORTE_EXCL_ORIGIN =
+/// Port E mirrors the Port D arrangement; see config_ext_portd.hxx.
+
+/// NVS origin for the Port E independent-outputs segment.
+static constexpr unsigned PORTE_INDIV_ORIGIN =
     PORTD_EXCL_ORIGIN + PortDExclusiveExtension::size();
 
-/// Optional CDI segment describing the Port E exclusive output groups.
-/// Included in the CDI stream only when porte_exclusive feature flag is set.
+/// Shown when porte_exclusive == 0.
+CDI_GROUP(PortEIndividualExtension,
+    Segment(MemoryConfigDefs::SPACE_CONFIG),
+    Offset(PORTE_INDIV_ORIGIN));
+CDI_GROUP_ENTRY(porte_consumers, PortEConsumers,
+    Name("Port E outputs"),
+    Description("8 independently controlled outputs on port E."),
+    RepName("Line"));
+CDI_GROUP_END();
+
+/// NVS origin for the Port E exclusive-outputs segment.
+static constexpr unsigned PORTE_EXCL_ORIGIN =
+    PORTE_INDIV_ORIGIN + PortEIndividualExtension::size();
+
+/// Shown when porte_exclusive == 1.
 CDI_GROUP(PortEExclusiveExtension,
     Segment(MemoryConfigDefs::SPACE_CONFIG),
     Offset(PORTE_EXCL_ORIGIN));

@@ -87,16 +87,10 @@ CDI_GROUP_ENTRY(servo_consumers, ServoConsumers,
     Name("Servo Pin outputs"), Description("3-pin servo outputs."),
     RepName("Line"));
 CDI_GROUP_ENTRY(hidden_servo_5_8, ServoConsumers, Hidden(true));
-CDI_GROUP_ENTRY(portd_consumers, PortDConsumers,
-    Name("Port D outputs"),
-    Description("8 outputs on Port D. Exclusive grouping controlled by "
-                "feature flags."),
-    RepName("Line"));
-CDI_GROUP_ENTRY(porte_consumers, PortEConsumers,
-    Name("Port E outputs"),
-    Description("8 outputs on Port E. Exclusive grouping controlled by "
-                "feature flags."),
-    RepName("Line"));
+// Port D and Port E outputs are not here. Each port has an independent and
+// an exclusive variant, and only the one matching the feature flag is shown,
+// so each lives in its own extension segment that can be included or
+// omitted from the CDI stream. See config_ext_portd.hxx / config_ext_porte.hxx.
 CDI_GROUP_ENTRY(portab_producers, PortABProducers,
     Name("Port A/B inputs"),
     Description("Line 1-8 is port A, Line 9-16 is port B"),
@@ -108,7 +102,10 @@ CDI_GROUP_END();
 /// 0x1211: the extension segments' event IDs were never assigned on reset
 /// (their offsets were missing from the event list), so they all read back
 /// identical. Forces a reset that now covers them.
-static constexpr uint16_t CANONICAL_VERSION = 0x1211;
+/// 0x1212: Port D/E outputs moved out of this segment into per-mode
+/// extension segments, and the MCP segment split into four. Every offset
+/// past hidden_servo_5_8 moved.
+static constexpr uint16_t CANONICAL_VERSION = 0x1212;
 
 CDI_GROUP(ConfigDef, MainCdi());
 CDI_GROUP_ENTRY(ident, Identification);
