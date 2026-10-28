@@ -15,6 +15,27 @@ namespace openlcb
 extern const SimpleNodeStaticValues SNIP_STATIC_DATA = {
     4, "OpenMRN", "OpenLCB DevKit + Nucleo F303 dev board", "Rev A", "1.03"};
 
+/// Selectable values for the exclusive-output feature flags. Rendered as a
+/// <map> inside the <int>, which presents a fixed dropdown in the
+/// configuration tool rather than a free-entry numeric field.
+static const char EXCLUSIVE_MODE_MAP[] =
+    "<relation><property>0</property><value>Independent</value></relation>"
+    "<relation><property>1</property><value>Exclusive groups of 4</value>"
+    "</relation>";
+
+/// Selectable expander counts. Only even counts are offered: the chips are
+/// installed in pairs, and the firmware rounds odd values down anyway.
+static const char NUM_MCPIOS_MAP[] =
+    "<relation><property>0</property><value>0 - none</value></relation>"
+    "<relation><property>2</property><value>2 chips (32 lines)</value>"
+    "</relation>"
+    "<relation><property>4</property><value>4 chips (64 lines)</value>"
+    "</relation>"
+    "<relation><property>6</property><value>6 chips (96 lines)</value>"
+    "</relation>"
+    "<relation><property>8</property><value>8 chips (128 lines)</value>"
+    "</relation>";
+
 /// Feature flags stored in NVS. Read at boot to determine which CDI
 /// extension segments to include and which driver objects to create.
 CDI_GROUP(FeatureFlags, Name("Feature flags"),
@@ -22,21 +43,23 @@ CDI_GROUP(FeatureFlags, Name("Feature flags"),
                 "Changes take effect after reboot."));
 CDI_GROUP_ENTRY(portd_exclusive, Uint8ConfigEntry,
     Name("Port D exclusive outputs"),
-    Description("1 = Port D outputs 1-8 are grouped into two mutually "
-                "exclusive groups of 4. 0 = Port D outputs work "
-                "independently."),
-    Default(1), Min(0), Max(1));
+    Description("Exclusive groups of 4: Port D outputs 1-8 form two "
+                "mutually exclusive groups of 4, so only one output in "
+                "each group is active at a time. Independent: Port D "
+                "outputs work individually."),
+    MapValues(EXCLUSIVE_MODE_MAP), Default(1), Min(0), Max(1));
 CDI_GROUP_ENTRY(porte_exclusive, Uint8ConfigEntry,
     Name("Port E exclusive outputs"),
-    Description("1 = Port E outputs 1-8 are grouped into two mutually "
-                "exclusive groups of 4. 0 = Port E outputs work "
-                "independently."),
-    Default(1), Min(0), Max(1));
+    Description("Exclusive groups of 4: Port E outputs 1-8 form two "
+                "mutually exclusive groups of 4, so only one output in "
+                "each group is active at a time. Independent: Port E "
+                "outputs work individually."),
+    MapValues(EXCLUSIVE_MODE_MAP), Default(1), Min(0), Max(1));
 CDI_GROUP_ENTRY(num_mcpios, Uint8ConfigEntry,
     Name("Number of MCP23017 expanders"),
-    Description("Number of MCP23017 I/O expander chips installed (0, 2, 4, "
-                "6, or 8). Each chip adds 16 configurable I/O lines."),
-    Default(8), Min(0), Max(8));
+    Description("Number of MCP23017 I/O expander chips installed. Each "
+                "chip adds 16 configurable I/O lines."),
+    MapValues(NUM_MCPIOS_MAP), Default(8), Min(0), Max(8));
 CDI_GROUP_END();
 
 CDI_GROUP(NucleoGroup, Name("Nucleo peripherals"),
