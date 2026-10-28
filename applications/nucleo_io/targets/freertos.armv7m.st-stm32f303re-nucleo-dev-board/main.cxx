@@ -40,6 +40,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <vector>
+
 #include "os/os.h"
 #include "nmranet_config.h"
 
@@ -72,6 +74,13 @@ extern const char CDI_EXT_PORTE_DATA[];
 extern const size_t CDI_EXT_PORTE_SIZE;
 extern const char CDI_EXT_MCPIOS_DATA[];
 extern const size_t CDI_EXT_MCPIOS_SIZE;
+/// Config-space offsets of every Event ID, zero terminated.
+/// CDI_EVENT_OFFSETS is generated from ConfigDef and therefore covers only
+/// the base segment; each extension segment carries its own array.
+extern const uint16_t CDI_EVENT_OFFSETS[];
+extern const uint16_t CDI_EXT_PORTD_EVENT_OFFSETS[];
+extern const uint16_t CDI_EXT_PORTE_EVENT_OFFSETS[];
+extern const uint16_t CDI_EXT_MCPIOS_EVENT_OFFSETS[];
 } // namespace openlcb
 
 //#define SNIFF_ON_SERIAL
@@ -581,7 +590,42 @@ openlcb::RefreshLoop loopab(
 int appl_main(int argc, char *argv[])
 {
     // ----------------------------------------------------------
-    // 1. Version check / factory reset.
+    // 1. Tell the stack about every Event ID slot in the config space.
+    //
+    // factory_reset_all_events() walks the list installed here to assign
+    // each event a unique ID derived from the node ID. The statically
+    // linked CDI_EVENT_OFFSETS is generated from ConfigDef, which holds
+    // only the base segment, so the extension segments' 272 event slots
+    // would never be initialized and would all read back identical --
+    // producing duplicate event IDs across every exclusive output and
+    // MCP line.
+    //
+    // The list is unconditional. The NVS layout is fixed, so an
+    // extension's event slots exist whether or not its segment is
+    // currently visible in the CDI, and assigning them now means they
+    // are already unique if the feature is enabled later.
+    // ----------------------------------------------------------
+    static std::vector<uint16_t> event_offsets;
+    {
+        auto append = [](const uint16_t *src) {
+            for (; *src; ++src)
+            {
+                event_offsets.push_back(*src);
+            }
+        };
+        append(openlcb::CDI_EVENT_OFFSETS);
+        append(openlcb::CDI_EXT_PORTD_EVENT_OFFSETS);
+        append(openlcb::CDI_EXT_PORTE_EVENT_OFFSETS);
+        append(openlcb::CDI_EXT_MCPIOS_EVENT_OFFSETS);
+        // set_event_offsets() keeps a pointer to the vector's storage, so
+        // the terminator must be in place before the call and the vector
+        // must not grow afterwards.
+        event_offsets.push_back(0);
+        stack.set_event_offsets(&event_offsets);
+    }
+
+    // ----------------------------------------------------------
+    // 2. Version check / factory reset.
     //
     // This must run *before* the feature flags are read. On the first
     // boot after a CANONICAL_VERSION bump the flag bytes still hold
@@ -593,7 +637,7 @@ int appl_main(int argc, char *argv[])
         cfg.seg().internal_config(), openlcb::CANONICAL_VERSION, false);
 
     // ----------------------------------------------------------
-    // 2. Read feature flags from NVS before CDI is registered.
+    // 3. Read feature flags from NVS before CDI is registered.
     //
     // The EEPROM driver is initialized as part of static HwInit.
     // We open the device directly to peek at feature flag bytes
@@ -639,7 +683,7 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 3. Assemble composite CDI from base + optional extensions.
+    // 4. Assemble composite CDI from base + optional extensions.
     //
     // CDI_DATA ends with "</cdi>\n\0" (8 bytes: the 6-char closing tag,
     // the newline the renderer appends, and the string terminator). We
@@ -662,13 +706,13 @@ int appl_main(int argc, char *argv[])
     stack.set_cdi_space(cdi_space);
 
     // ----------------------------------------------------------
-    // 4. Hardware initialization.
+    // 5. Hardware initialization.
     // ----------------------------------------------------------
     internal_outputs.init("/dev/spi1.ioboard");
     internal_inputs.init("/dev/spi2");
 
     // ----------------------------------------------------------
-    // 5. Conditionally initialize MCP23017 expanders.
+    // 6. Conditionally initialize MCP23017 expanders.
     // ----------------------------------------------------------
     if (feat_num_mcpios > 0)
     {
@@ -694,7 +738,7 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 6. Conditionally create Port D consumers.
+    // 7. Conditionally create Port D consumers.
     // ----------------------------------------------------------
     if (feat_portd_exclusive)
     {
@@ -726,7 +770,7 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 7. Conditionally create Port E consumers.
+    // 8. Conditionally create Port E consumers.
     // ----------------------------------------------------------
     if (feat_porte_exclusive)
     {
@@ -758,7 +802,7 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 8. Conditionally create MCP23017 MultiConfiguredPC and its
+    // 9. Conditionally create MCP23017 MultiConfiguredPC and its
     //    dedicated RefreshLoop.
     // ----------------------------------------------------------
     if (feat_num_mcpios > 0)
@@ -772,7 +816,7 @@ int appl_main(int argc, char *argv[])
         // guard it would under-allocate producedEvents_ and overrun it.
         //
         // The feature flag instead controls which physical chips get
-        // init()ed in step 5. Lines belonging to an uninitialized chip
+        // init()ed in step 6. Lines belonging to an uninitialized chip
         // only touch the driver's in-RAM shadow registers; no I2C
         // traffic is generated because that chip's RefreshTimer is
         // never started.
@@ -783,7 +827,7 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 9. CAN / serial transports.
+    // 10. CAN / serial transports.
     // ----------------------------------------------------------
 #if defined(HAVE_PHYSICAL_CAN_PORT)
     stack.add_can_port_select("/dev/can0");

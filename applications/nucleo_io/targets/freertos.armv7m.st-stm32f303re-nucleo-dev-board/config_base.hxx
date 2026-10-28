@@ -103,8 +103,12 @@ CDI_GROUP_ENTRY(portab_producers, PortABProducers,
     RepName("Line"));
 CDI_GROUP_END();
 
-/// Bump whenever the NVS layout changes to force a factory reset on upgrade.
-static constexpr uint16_t CANONICAL_VERSION = 0x1210;
+/// Bump whenever the NVS layout changes, or whenever stored values must be
+/// re-initialized, to force a factory reset on upgrade.
+/// 0x1211: the extension segments' event IDs were never assigned on reset
+/// (their offsets were missing from the event list), so they all read back
+/// identical. Forces a reset that now covers them.
+static constexpr uint16_t CANONICAL_VERSION = 0x1211;
 
 CDI_GROUP(ConfigDef, MainCdi());
 CDI_GROUP_ENTRY(ident, Identification);
