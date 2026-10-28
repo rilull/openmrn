@@ -581,7 +581,19 @@ openlcb::RefreshLoop loopab(
 int appl_main(int argc, char *argv[])
 {
     // ----------------------------------------------------------
-    // 1. Read feature flags from NVS before CDI is registered.
+    // 1. Version check / factory reset.
+    //
+    // This must run *before* the feature flags are read. On the first
+    // boot after a CANONICAL_VERSION bump the flag bytes still hold
+    // whatever the previous NVS layout left at those offsets, so
+    // reading them first would assemble the CDI from stale values and
+    // show the wrong set of segments until the next reboot.
+    // ----------------------------------------------------------
+    stack.check_version_and_factory_reset(
+        cfg.seg().internal_config(), openlcb::CANONICAL_VERSION, false);
+
+    // ----------------------------------------------------------
+    // 2. Read feature flags from NVS before CDI is registered.
     //
     // The EEPROM driver is initialized as part of static HwInit.
     // We open the device directly to peek at feature flag bytes
@@ -627,7 +639,7 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 2. Assemble composite CDI from base + optional extensions.
+    // 3. Assemble composite CDI from base + optional extensions.
     //
     // CDI_DATA ends with "</cdi>\n\0" (8 bytes: the 6-char closing tag,
     // the newline the renderer appends, and the string terminator). We
@@ -648,12 +660,6 @@ int appl_main(int argc, char *argv[])
     cdi_space->add_piece("</cdi>\n", 7, true);
 
     stack.set_cdi_space(cdi_space);
-
-    // ----------------------------------------------------------
-    // 3. Version check / factory reset.
-    // ----------------------------------------------------------
-    stack.check_version_and_factory_reset(
-        cfg.seg().internal_config(), openlcb::CANONICAL_VERSION, false);
 
     // ----------------------------------------------------------
     // 4. Hardware initialization.
@@ -757,14 +763,21 @@ int appl_main(int argc, char *argv[])
     // ----------------------------------------------------------
     if (feat_num_mcpios > 0)
     {
-        unsigned num_channels =
-            (unsigned)feat_num_mcpios * 16u;
-        if (num_channels > 128u)
-        {
-            num_channels = 128u;
-        }
+        // MultiConfiguredPC fixes its internal size_ to the repetition
+        // count N of the config group it is given, and only the
+        // producedEvents_ allocation uses the runtime size argument. It
+        // must therefore always be constructed with the full 128-line
+        // array: passing feat_num_mcpios * 16 trips
+        // HASSERT(size == N) and aborts the node, and without that
+        // guard it would under-allocate producedEvents_ and overrun it.
+        //
+        // The feature flag instead controls which physical chips get
+        // init()ed in step 5. Lines belonging to an uninitialized chip
+        // only touch the driver's in-RAM shadow registers; no I2C
+        // traffic is generated because that chip's RefreshTimer is
+        // never started.
         auto *mcp_pc = new openlcb::MultiConfiguredPC(
-            stack.node(), kMcpGpio, num_channels,
+            stack.node(), kMcpGpio, ARRAYSIZE(kMcpGpio),
             openlcb::McpIoExtension(openlcb::MCPIOS_ORIGIN).ext0_pc());
         new openlcb::RefreshLoop(stack.node(), {mcp_pc->polling()});
     }
