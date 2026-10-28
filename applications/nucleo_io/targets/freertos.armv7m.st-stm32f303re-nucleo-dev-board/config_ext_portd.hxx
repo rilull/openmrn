@@ -9,7 +9,7 @@ namespace openlcb
 /// NVS origin for the Port D exclusive extension segment.
 /// Placed immediately after the base IoBoardSegment.
 static constexpr unsigned PORTD_EXCL_ORIGIN =
-    IoBoardSegment::offset() + IoBoardSegment::size();
+    IoBoardSegment::group_opts().get_segment_offset() + IoBoardSegment::size();
 
 using ExclusiveGroup4 = RepeatedGroup<ExclusiveConsumerConfig, 4>;
 

@@ -629,20 +629,23 @@ int appl_main(int argc, char *argv[])
     // ----------------------------------------------------------
     // 2. Assemble composite CDI from base + optional extensions.
     //
-    // CDI_DATA ends with "</cdi>\0" (7 bytes). We strip those and
-    // re-append them ourselves after any optional segments.
+    // CDI_DATA ends with "</cdi>\n\0" (8 bytes: the 6-char closing tag,
+    // the newline the renderer appends, and the string terminator). We
+    // strip all 8 and re-append the closing tag ourselves after any
+    // optional segments, so the extension <segment> elements land inside
+    // the <cdi> root rather than after it.
     // ----------------------------------------------------------
     auto *cdi_space = new openlcb::CompositeCdiMemorySpace();
 
     cdi_space->add_piece(openlcb::CDI_DATA,
-        openlcb::CDI_SIZE - 7, true);
+        openlcb::CDI_SIZE - 8, true);
     cdi_space->add_piece(openlcb::CDI_EXT_PORTD_DATA,
         openlcb::CDI_EXT_PORTD_SIZE - 1, feat_portd_exclusive != 0);
     cdi_space->add_piece(openlcb::CDI_EXT_PORTE_DATA,
         openlcb::CDI_EXT_PORTE_SIZE - 1, feat_porte_exclusive != 0);
     cdi_space->add_piece(openlcb::CDI_EXT_MCPIOS_DATA,
         openlcb::CDI_EXT_MCPIOS_SIZE - 1, feat_num_mcpios > 0);
-    cdi_space->add_piece("</cdi>", 6, true);
+    cdi_space->add_piece("</cdi>\n", 7, true);
 
     stack.set_cdi_space(cdi_space);
 

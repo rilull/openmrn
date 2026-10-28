@@ -55,13 +55,13 @@ namespace openlcb
 /// Typical usage:
 /// @code
 ///   auto *space = new CompositeCdiMemorySpace();
-///   // Base CDI minus closing </cdi> tag (last 6 bytes stripped):
-///   space->add_piece(openlcb::CDI_DATA, openlcb::CDI_SIZE - 7);
+///   // Base CDI minus the trailing "</cdi>\n\0" (8 bytes):
+///   space->add_piece(openlcb::CDI_DATA, openlcb::CDI_SIZE - 8);
 ///   // Optional extension segments:
 ///   space->add_piece(openlcb::CDI_EXT_PORTD_DATA,
 ///                    openlcb::CDI_EXT_PORTD_SIZE - 1, feat_portd_exclusive);
 ///   // Always-present closing tag:
-///   space->add_piece("</cdi>", 6);
+///   space->add_piece("</cdi>\n", 7);
 ///   stack.set_cdi_space(space);
 /// @endcode
 class CompositeCdiMemorySpace : public MemorySpace
@@ -86,20 +86,22 @@ public:
 
     address_t max_address() override
     {
-        size_t total = 0;
-        for (const auto &p : pieces_)
-        {
-            if (p.enabled)
-            {
-                total += p.len;
-            }
-        }
+        size_t total = total_length();
         return total > 0 ? (address_t)(total - 1) : 0;
     }
 
     size_t read(address_t source, uint8_t *dst, size_t len,
                 errorcode_t *error, Notifiable *again) override
     {
+        // A read starting at or past the end must report out-of-bounds
+        // rather than returning zero bytes with no error: the datagram
+        // handler retries indefinitely on a zero-length, error-free read.
+        if (source >= (address_t)total_length())
+        {
+            *error = MemoryConfigDefs::ERROR_OUT_OF_BOUNDS;
+            return 0;
+        }
+
         size_t copied = 0;
         size_t logical_offset = 0;
 
@@ -144,6 +146,20 @@ public:
     }
 
 private:
+    /// @return total number of bytes served by the enabled fragments.
+    size_t total_length() const
+    {
+        size_t total = 0;
+        for (const auto &p : pieces_)
+        {
+            if (p.enabled)
+            {
+                total += p.len;
+            }
+        }
+        return total;
+    }
+
     struct Piece
     {
         const char *data;

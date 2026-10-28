@@ -125,7 +125,7 @@ Revision.hxxout: FORCE
 
 # This part detects whether we have a config.hxx defining CDI data and if yes,
 # then compiles it into an xml and object file.
-HAVE_CONFIG_CDI := $(shell grep ConfigDef config.hxx 2>/dev/null)
+HAVE_CONFIG_CDI := $(shell grep -l ConfigDef config.hxx config_*.hxx 2>/dev/null)
 ifneq ($(HAVE_CONFIG_CDI),)
 ifeq ($(SKIP_CONFIG_CDI),)
 OBJS += cdi.o
