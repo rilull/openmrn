@@ -552,37 +552,93 @@ constexpr const Gpio *const kMcpGpio[128] = {
 // Factory reset helper
 // ============================================================
 
-/// Restores the user-editable fields of one repeated consumer group to their
-/// factory state.
+/// Builds the pre-filled name for one repeated entry: a basename, a space,
+/// then a 1-based index. Matches the format the handlers' own
+/// factory_reset_names() produces.
+static std::string line_name(const char *basename, unsigned index)
+{
+    std::string v(basename);
+    v.push_back(' ');
+    char buf[11];
+    unsigned_integer_to_buffer(index, buf);
+    v += buf;
+    return v;
+}
+
+/// Pre-fills the descriptions of one repeated consumer group with
+/// "<basename> <n>", numbering from first_line so the names match the
+/// physical line numbers rather than restarting inside every group.
 ///
-/// The per-handler factory_reset() hooks cannot cover the extension segments
-/// on their own. Only one of each port's two variants has a handler built for
-/// it on any given boot, so the hidden variant's hook never runs -- and
-/// switching modes later would then surface whatever the region happened to
-/// contain. These helpers are called for every extension segment regardless
-/// of the feature flags. The active variant's own hook writes the same values
-/// afterwards, so the duplication is harmless.
+/// StringConfigEntry::write() truncates at size()-1, so callers must keep
+/// the longest generated name within the field: 7 usable characters for the
+/// 8-byte port descriptions, 19 for the 20-byte MCP line descriptions.
 template <class Entry, unsigned N>
-static void reset_consumer_group(int fd, openlcb::RepeatedGroup<Entry, N> grp)
+static void name_consumer_group(int fd, openlcb::RepeatedGroup<Entry, N> grp,
+    const char *basename, unsigned first_line)
 {
     for (unsigned i = 0; i < N; ++i)
     {
-        grp.entry(i).description().write(fd, "");
+        grp.entry(i).description().write(fd, line_name(basename, first_line + i));
     }
 }
 
 /// Same, for an MCP23017 line group, which also carries the per-line
 /// direction and debounce settings.
 template <unsigned N>
-static void reset_pc_group(
-    int fd, openlcb::RepeatedGroup<openlcb::PCConfig, N> grp)
+static void name_pc_group(int fd,
+    openlcb::RepeatedGroup<openlcb::PCConfig, N> grp, const char *basename,
+    unsigned first_line)
 {
     for (unsigned i = 0; i < N; ++i)
     {
-        grp.entry(i).pc().description().write(fd, "");
+        grp.entry(i).pc().description().write(
+            fd, line_name(basename, first_line + i));
         CDI_FACTORY_RESET(grp.entry(i).action);
         CDI_FACTORY_RESET(grp.entry(i).debounce);
     }
+}
+
+/// Initializes the stored values of every extension segment, visible or not.
+///
+/// Called from appl_main immediately after check_version_and_factory_reset(),
+/// rather than from a ConfigUpdateListener hook, for two reasons. The hidden
+/// variant of each port has no handler built for it on this boot, so its own
+/// hook would never run and switching modes later would surface whatever the
+/// region still held. And the active variant's hook blanks these same
+/// descriptions, so running afterwards is what makes the pre-filled names
+/// survive without depending on the order of the listener list.
+static void init_extension_defaults(int fd)
+{
+    using namespace openlcb;
+
+    // Port D/E descriptions are StringConfigEntry<8>: "Line 8" is the
+    // longest name generated here, at 6 characters.
+    name_consumer_group(
+        fd, PortDIndividualExtension(PORTD_INDIV_ORIGIN).portd_consumers(),
+        "Line", 1);
+    name_consumer_group(
+        fd, PortDExclusiveExtension(PORTD_EXCL_ORIGIN).portd_excl_1(),
+        "Line", 1);
+    name_consumer_group(
+        fd, PortDExclusiveExtension(PORTD_EXCL_ORIGIN).portd_excl_2(),
+        "Line", 5);
+    name_consumer_group(
+        fd, PortEIndividualExtension(PORTE_INDIV_ORIGIN).porte_consumers(),
+        "Line", 1);
+    name_consumer_group(
+        fd, PortEExclusiveExtension(PORTE_EXCL_ORIGIN).porte_excl_1(),
+        "Line", 1);
+    name_consumer_group(
+        fd, PortEExclusiveExtension(PORTE_EXCL_ORIGIN).porte_excl_2(),
+        "Line", 5);
+
+    // The four MCP segments are numbered continuously 1..128 so a line's
+    // name identifies it across the whole expansion, not just within its
+    // own chip pair. Longest is "Line 128", well inside the 20-byte field.
+    name_pc_group(fd, McpIoExtension1(MCPIOS1_ORIGIN).ext_pc(), "Line", 1);
+    name_pc_group(fd, McpIoExtension2(MCPIOS2_ORIGIN).ext_pc(), "Line", 33);
+    name_pc_group(fd, McpIoExtension3(MCPIOS3_ORIGIN).ext_pc(), "Line", 65);
+    name_pc_group(fd, McpIoExtension4(MCPIOS4_ORIGIN).ext_pc(), "Line", 97);
 }
 
 class FactoryResetHelper : public DefaultConfigUpdateListener
@@ -607,34 +663,6 @@ public:
         CDI_FACTORY_RESET(cfg.seg().feature_flags().portd_exclusive);
         CDI_FACTORY_RESET(cfg.seg().feature_flags().porte_exclusive);
         CDI_FACTORY_RESET(cfg.seg().feature_flags().num_mcpios);
-
-        // Extension segments, both the visible and the hidden variant.
-        reset_consumer_group(fd,
-            openlcb::PortDIndividualExtension(
-                openlcb::PORTD_INDIV_ORIGIN).portd_consumers());
-        reset_consumer_group(fd,
-            openlcb::PortDExclusiveExtension(
-                openlcb::PORTD_EXCL_ORIGIN).portd_excl_1());
-        reset_consumer_group(fd,
-            openlcb::PortDExclusiveExtension(
-                openlcb::PORTD_EXCL_ORIGIN).portd_excl_2());
-        reset_consumer_group(fd,
-            openlcb::PortEIndividualExtension(
-                openlcb::PORTE_INDIV_ORIGIN).porte_consumers());
-        reset_consumer_group(fd,
-            openlcb::PortEExclusiveExtension(
-                openlcb::PORTE_EXCL_ORIGIN).porte_excl_1());
-        reset_consumer_group(fd,
-            openlcb::PortEExclusiveExtension(
-                openlcb::PORTE_EXCL_ORIGIN).porte_excl_2());
-        reset_pc_group(fd,
-            openlcb::McpIoExtension1(openlcb::MCPIOS1_ORIGIN).ext_pc());
-        reset_pc_group(fd,
-            openlcb::McpIoExtension2(openlcb::MCPIOS2_ORIGIN).ext_pc());
-        reset_pc_group(fd,
-            openlcb::McpIoExtension3(openlcb::MCPIOS3_ORIGIN).ext_pc());
-        reset_pc_group(fd,
-            openlcb::McpIoExtension4(openlcb::MCPIOS4_ORIGIN).ext_pc());
     }
 } factory_reset_helper;
 
@@ -722,6 +750,7 @@ int appl_main(int argc, char *argv[])
     uint8_t feat_portd_exclusive = 1;
     uint8_t feat_porte_exclusive = 1;
     uint8_t feat_num_mcpios = 8;
+    bool needs_factory_reset = false;
 
     {
         int efd = ::open(openlcb::CONFIG_FILENAME, O_RDWR);
@@ -729,8 +758,10 @@ int appl_main(int argc, char *argv[])
         {
             uint8_t v;
 
-            if (cfg.seg().internal_config().version().read(efd) !=
-                openlcb::CANONICAL_VERSION)
+            needs_factory_reset =
+                cfg.seg().internal_config().version().read(efd) !=
+                openlcb::CANONICAL_VERSION;
+            if (needs_factory_reset)
             {
                 // CDI_FACTORY_RESET writes the Default() from the CDI
                 // declaration, and expects the descriptor in `fd`.
@@ -949,9 +980,19 @@ int appl_main(int argc, char *argv[])
     // read the configuration -- they only register themselves -- and the
     // apply_configuration() pass is driven by do_initial_load(), which
     // cannot run until the executor starts looping below.
+    //
+    // init_extension_defaults() then runs strictly after every listener
+    // hook, which is what lets its pre-filled line names stand: the active
+    // handler's own factory_reset() blanks those same descriptions, and the
+    // order of the listener list is not something to rely on.
     // ----------------------------------------------------------
-    stack.check_version_and_factory_reset(
+    int config_fd = stack.check_version_and_factory_reset(
         cfg.seg().internal_config(), openlcb::CANONICAL_VERSION, false);
+
+    if (needs_factory_reset)
+    {
+        init_extension_defaults(config_fd);
+    }
 
     // ----------------------------------------------------------
     // 10. CAN / serial transports.
