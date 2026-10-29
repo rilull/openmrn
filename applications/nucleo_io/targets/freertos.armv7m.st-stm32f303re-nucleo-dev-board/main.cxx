@@ -552,6 +552,39 @@ constexpr const Gpio *const kMcpGpio[128] = {
 // Factory reset helper
 // ============================================================
 
+/// Restores the user-editable fields of one repeated consumer group to their
+/// factory state.
+///
+/// The per-handler factory_reset() hooks cannot cover the extension segments
+/// on their own. Only one of each port's two variants has a handler built for
+/// it on any given boot, so the hidden variant's hook never runs -- and
+/// switching modes later would then surface whatever the region happened to
+/// contain. These helpers are called for every extension segment regardless
+/// of the feature flags. The active variant's own hook writes the same values
+/// afterwards, so the duplication is harmless.
+template <class Entry, unsigned N>
+static void reset_consumer_group(int fd, openlcb::RepeatedGroup<Entry, N> grp)
+{
+    for (unsigned i = 0; i < N; ++i)
+    {
+        grp.entry(i).description().write(fd, "");
+    }
+}
+
+/// Same, for an MCP23017 line group, which also carries the per-line
+/// direction and debounce settings.
+template <unsigned N>
+static void reset_pc_group(
+    int fd, openlcb::RepeatedGroup<openlcb::PCConfig, N> grp)
+{
+    for (unsigned i = 0; i < N; ++i)
+    {
+        grp.entry(i).pc().description().write(fd, "");
+        CDI_FACTORY_RESET(grp.entry(i).action);
+        CDI_FACTORY_RESET(grp.entry(i).debounce);
+    }
+}
+
 class FactoryResetHelper : public DefaultConfigUpdateListener
 {
 public:
@@ -567,9 +600,41 @@ public:
         cfg.userinfo().name().write(fd, "Nucleo IO board");
         cfg.userinfo().description().write(
             fd, "OpenLCB DevKit + Nucleo dev board.");
-        cfg.seg().feature_flags().portd_exclusive().write(fd, 1);
-        cfg.seg().feature_flags().porte_exclusive().write(fd, 1);
-        cfg.seg().feature_flags().num_mcpios().write(fd, 8);
+
+        // Written through CDI_FACTORY_RESET so these and the early seeding
+        // in appl_main step 2 cannot drift apart: both take the value from
+        // the Default() in the CDI declaration.
+        CDI_FACTORY_RESET(cfg.seg().feature_flags().portd_exclusive);
+        CDI_FACTORY_RESET(cfg.seg().feature_flags().porte_exclusive);
+        CDI_FACTORY_RESET(cfg.seg().feature_flags().num_mcpios);
+
+        // Extension segments, both the visible and the hidden variant.
+        reset_consumer_group(fd,
+            openlcb::PortDIndividualExtension(
+                openlcb::PORTD_INDIV_ORIGIN).portd_consumers());
+        reset_consumer_group(fd,
+            openlcb::PortDExclusiveExtension(
+                openlcb::PORTD_EXCL_ORIGIN).portd_excl_1());
+        reset_consumer_group(fd,
+            openlcb::PortDExclusiveExtension(
+                openlcb::PORTD_EXCL_ORIGIN).portd_excl_2());
+        reset_consumer_group(fd,
+            openlcb::PortEIndividualExtension(
+                openlcb::PORTE_INDIV_ORIGIN).porte_consumers());
+        reset_consumer_group(fd,
+            openlcb::PortEExclusiveExtension(
+                openlcb::PORTE_EXCL_ORIGIN).porte_excl_1());
+        reset_consumer_group(fd,
+            openlcb::PortEExclusiveExtension(
+                openlcb::PORTE_EXCL_ORIGIN).porte_excl_2());
+        reset_pc_group(fd,
+            openlcb::McpIoExtension1(openlcb::MCPIOS1_ORIGIN).ext_pc());
+        reset_pc_group(fd,
+            openlcb::McpIoExtension2(openlcb::MCPIOS2_ORIGIN).ext_pc());
+        reset_pc_group(fd,
+            openlcb::McpIoExtension3(openlcb::MCPIOS3_ORIGIN).ext_pc());
+        reset_pc_group(fd,
+            openlcb::McpIoExtension4(openlcb::MCPIOS4_ORIGIN).ext_pc());
     }
 } factory_reset_helper;
 
@@ -637,34 +702,43 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 2. Version check / factory reset.
+    // 2. Read feature flags from NVS before CDI is registered.
     //
-    // This must run *before* the feature flags are read. On the first
-    // boot after a CANONICAL_VERSION bump the flag bytes still hold
-    // whatever the previous NVS layout left at those offsets, so
-    // reading them first would assemble the CDI from stale values and
-    // show the wrong set of segments until the next reboot.
-    // ----------------------------------------------------------
-    stack.check_version_and_factory_reset(
-        cfg.seg().internal_config(), openlcb::CANONICAL_VERSION, false);
-
-    // ----------------------------------------------------------
-    // 3. Read feature flags from NVS before CDI is registered.
+    // The EEPROM driver is initialized as part of static HwInit. We open
+    // the device directly to peek at the feature flag bytes without going
+    // through ConfigUpdateFlow (not yet running). Uninitialized bytes read
+    // back as 0xFF; treat those as defaults.
     //
-    // The EEPROM driver is initialized as part of static HwInit.
-    // We open the device directly to peek at feature flag bytes
-    // without going through ConfigUpdateFlow (not yet running).
-    // Uninitialized bytes read back as 0xFF; treat those as defaults.
+    // The full factory reset deliberately runs much later, in step 9,
+    // once every conditional handler has registered itself as a config
+    // update listener -- otherwise their factory_reset() hooks are never
+    // invoked and the extension segments keep stale descriptions and
+    // debounce values. But the flags must be valid *here*, because they
+    // decide which handlers get built at all. So on a version mismatch we
+    // seed just those three bytes with their CDI-declared defaults first.
+    // The later reset rewrites them to the same values, so this is
+    // idempotent and keeps a single source of truth for the defaults.
     // ----------------------------------------------------------
     uint8_t feat_portd_exclusive = 1;
     uint8_t feat_porte_exclusive = 1;
     uint8_t feat_num_mcpios = 8;
 
     {
-        int efd = ::open(openlcb::CONFIG_FILENAME, O_RDONLY);
+        int efd = ::open(openlcb::CONFIG_FILENAME, O_RDWR);
         if (efd >= 0)
         {
             uint8_t v;
+
+            if (cfg.seg().internal_config().version().read(efd) !=
+                openlcb::CANONICAL_VERSION)
+            {
+                // CDI_FACTORY_RESET writes the Default() from the CDI
+                // declaration, and expects the descriptor in `fd`.
+                const int fd = efd;
+                CDI_FACTORY_RESET(cfg.seg().feature_flags().portd_exclusive);
+                CDI_FACTORY_RESET(cfg.seg().feature_flags().porte_exclusive);
+                CDI_FACTORY_RESET(cfg.seg().feature_flags().num_mcpios);
+            }
 
             ::lseek(efd,
                 cfg.seg().feature_flags().portd_exclusive().offset(),
@@ -695,7 +769,7 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 4. Assemble composite CDI from base + optional extensions.
+    // 3. Assemble composite CDI from base + optional extensions.
     //
     // CDI_DATA ends with "</cdi>\n\0" (8 bytes: the 6-char closing tag,
     // the newline the renderer appends, and the string terminator). We
@@ -731,13 +805,13 @@ int appl_main(int argc, char *argv[])
     stack.set_cdi_space(cdi_space);
 
     // ----------------------------------------------------------
-    // 5. Hardware initialization.
+    // 4. Hardware initialization.
     // ----------------------------------------------------------
     internal_outputs.init("/dev/spi1.ioboard");
     internal_inputs.init("/dev/spi2");
 
     // ----------------------------------------------------------
-    // 6. Conditionally initialize MCP23017 expanders.
+    // 5. Conditionally initialize MCP23017 expanders.
     // ----------------------------------------------------------
     if (feat_num_mcpios > 0)
     {
@@ -763,7 +837,7 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 7. Conditionally create Port D consumers.
+    // 6. Conditionally create Port D consumers.
     // ----------------------------------------------------------
     if (feat_portd_exclusive)
     {
@@ -796,7 +870,7 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 8. Conditionally create Port E consumers.
+    // 7. Conditionally create Port E consumers.
     // ----------------------------------------------------------
     if (feat_porte_exclusive)
     {
@@ -829,7 +903,7 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 9. Conditionally create MCP23017 MultiConfiguredPC and its
+    // 8. Conditionally create MCP23017 MultiConfiguredPC and its
     //    dedicated RefreshLoop.
     // ----------------------------------------------------------
     // MultiConfiguredPC fixes its internal size to the repetition count of
@@ -861,6 +935,23 @@ int appl_main(int argc, char *argv[])
             new openlcb::RefreshLoop(stack.node(), mcp_polling);
         }
     }
+
+    // ----------------------------------------------------------
+    // 9. Version check / factory reset.
+    //
+    // Runs last of the configuration steps, after every conditional
+    // handler above has registered. ConfigUpdateFlow::factory_reset()
+    // walks both listeners_ and pendingListeners_, so handlers queued
+    // during this function still receive their factory_reset() hook and
+    // get their descriptions and numeric defaults written.
+    //
+    // Deferring it this far is safe because none of those constructors
+    // read the configuration -- they only register themselves -- and the
+    // apply_configuration() pass is driven by do_initial_load(), which
+    // cannot run until the executor starts looping below.
+    // ----------------------------------------------------------
+    stack.check_version_and_factory_reset(
+        cfg.seg().internal_config(), openlcb::CANONICAL_VERSION, false);
 
     // ----------------------------------------------------------
     // 10. CAN / serial transports.
