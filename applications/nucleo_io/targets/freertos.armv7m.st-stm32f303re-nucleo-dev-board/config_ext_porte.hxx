@@ -15,10 +15,13 @@ static constexpr unsigned PORTE_INDIV_ORIGIN =
 /// Shown when porte_exclusive == 0.
 CDI_GROUP(PortEIndividualExtension,
     Segment(MemoryConfigDefs::SPACE_CONFIG),
-    Offset(PORTE_INDIV_ORIGIN));
+    Offset(PORTE_INDIV_ORIGIN),
+    Name("Port E Independent"),
+    Description("Eight individually controlled outputs on port E. Shown "
+                "because Port E exclusive outputs is set to Independent."));
 CDI_GROUP_ENTRY(porte_consumers, PortEConsumers,
-    Name("Port E outputs"),
-    Description("8 independently controlled outputs on port E."),
+    Name("Lines 1-8"),
+    Description("Each line switches on and off independently of the rest."),
     RepName("Line"));
 CDI_GROUP_END();
 
@@ -29,14 +32,20 @@ static constexpr unsigned PORTE_EXCL_ORIGIN =
 /// Shown when porte_exclusive == 1.
 CDI_GROUP(PortEExclusiveExtension,
     Segment(MemoryConfigDefs::SPACE_CONFIG),
-    Offset(PORTE_EXCL_ORIGIN));
+    Offset(PORTE_EXCL_ORIGIN),
+    Name("Port E Exclusive"),
+    Description("The eight port E outputs in two mutually exclusive sets of "
+                "four. Shown because Port E exclusive outputs is set to "
+                "Exclusive groups of 4."));
 CDI_GROUP_ENTRY(porte_excl_1, ExclusiveGroup4,
-    Name("Port E exclusive group 1"),
-    Description("Lines 1-4 on port E. Only one output is active at a time."),
+    Name("Group 1"),
+    Description("Lines 1-4. Only one of these four outputs is active at a "
+                "time."),
     RepName("Line"));
 CDI_GROUP_ENTRY(porte_excl_2, ExclusiveGroup4,
-    Name("Port E exclusive group 2"),
-    Description("Lines 5-8 on port E. Only one output is active at a time."),
+    Name("Group 2"),
+    Description("Lines 5-8. Only one of these four outputs is active at a "
+                "time."),
     RepName("Line"));
 CDI_GROUP_END();
 

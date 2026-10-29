@@ -77,7 +77,10 @@ using PortABProducers = RepeatedGroup<ProducerConfig, 16>;
 using ServoConsumers = RepeatedGroup<ServoConsumerConfig, 4>;
 
 /// Main configuration segment. Always present regardless of feature flags.
-CDI_GROUP(IoBoardSegment, Segment(MemoryConfigDefs::SPACE_CONFIG), Offset(128));
+CDI_GROUP(IoBoardSegment, Segment(MemoryConfigDefs::SPACE_CONFIG), Offset(128),
+    Name("Base Node Configuration"),
+    Description("Settings always present on this board, independent of the "
+                "feature flags."));
 CDI_GROUP_ENTRY(internal_config, InternalConfigData);
 CDI_GROUP_ENTRY(feature_flags, FeatureFlags);
 CDI_GROUP_ENTRY(nucleo_onboard, NucleoGroup);
@@ -110,7 +113,9 @@ static constexpr uint16_t CANONICAL_VERSION = 0x1212;
 CDI_GROUP(ConfigDef, MainCdi());
 CDI_GROUP_ENTRY(ident, Identification);
 CDI_GROUP_ENTRY(acdi, Acdi);
-CDI_GROUP_ENTRY(userinfo, UserInfoSegment);
+CDI_GROUP_ENTRY(userinfo, UserInfoSegment, Name("Node Name"),
+    Description("The name and description identifying this node in network "
+                "browsers."));
 CDI_GROUP_ENTRY(seg, IoBoardSegment);
 CDI_GROUP_END();
 
