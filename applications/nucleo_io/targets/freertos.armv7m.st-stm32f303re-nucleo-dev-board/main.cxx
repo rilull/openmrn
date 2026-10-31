@@ -730,10 +730,10 @@ int appl_main(int argc, char *argv[])
     }
 
     // ----------------------------------------------------------
-    // 2. Read feature flags from NVS before CDI is registered.
+    // 2. Read feature flags from config storage before the CDI is built.
     //
     // The EEPROM driver is initialized as part of static HwInit. We open
-    // the device directly to peek at the feature flag bytes without going
+    // the storage directly to peek at the feature flag bytes without going
     // through ConfigUpdateFlow (not yet running). Uninitialized bytes read
     // back as 0xFF; treat those as defaults.
     //
@@ -747,14 +747,32 @@ int appl_main(int argc, char *argv[])
     // The later reset rewrites them to the same values, so this is
     // idempotent and keeps a single source of truth for the defaults.
     // ----------------------------------------------------------
-    uint8_t feat_portd_exclusive = 1;
-    uint8_t feat_porte_exclusive = 1;
-    uint8_t feat_num_mcpios = 8;
+    // Taken from the CDI declarations so these and FactoryResetHelper
+    // cannot disagree about what a default is.
+    uint8_t feat_portd_exclusive =
+        cfg.seg().feature_flags().portd_exclusive_options().defaultvalue();
+    uint8_t feat_porte_exclusive =
+        cfg.seg().feature_flags().porte_exclusive_options().defaultvalue();
+    uint8_t feat_num_mcpios =
+        cfg.seg().feature_flags().num_mcpios_options().defaultvalue();
     bool needs_factory_reset = false;
 
     {
         int efd = ::open(openlcb::CONFIG_FILENAME, O_RDWR);
-        if (efd >= 0)
+        if (efd < 0)
+        {
+            // No config storage to read yet. An EEPROM emulation device
+            // always opens, but a file-backed config (SPIFFS, SD card) has
+            // nothing to open the first time a node boots on a fresh
+            // filesystem. The stack creates and resets the file later, so
+            // the CDI-declared defaults above stand and the extension
+            // segments still need initializing once that reset has run.
+            // Deliberately not O_CREAT here: creating the file with the
+            // wrong length would mislead create_config_file_if_needed(),
+            // which decides whether to reset or extend by stat'ing it.
+            needs_factory_reset = true;
+        }
+        else
         {
             uint8_t v;
 
