@@ -132,6 +132,10 @@ public:
         return railcomEventBase_;
     }
 
+    /// Sends out a query to the bus. This does synchronous allocation of the
+    /// message, but does not wait for the query to get any replies.
+    void query();
+    
     void handle_event_report(const EventRegistryEntry &registry_entry,
         EventReport *event, BarrierNotifiable *done) override;
 
@@ -156,6 +160,8 @@ private:
     void add_loco(LocoInfo n);
     /// Removes a locomotive from the locos_ array.
     void del_loco(LocoInfo n);
+    /// Clears all locomotives from the locos_ array and increments seq_.
+    void clear_locos();
 
     /// Sequence number for data version in the locos_ array.
     uint16_t seq_ {0};

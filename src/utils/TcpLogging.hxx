@@ -36,9 +36,13 @@
 #ifndef _UTILS_TCPLOGGING_HXX_
 #define _UTILS_TCPLOGGING_HXX_
 
+#include <fcntl.h>
+
 #include "executor/StateFlow.hxx"
+#include "utils/FdUtils.hxx"
 #include "utils/logging.h"
 #include "utils/Singleton.hxx"
+#include "utils/socket_listener.hxx"
 
 /// Buffer content structure for sending log entries.
 struct LogEntry
@@ -147,6 +151,8 @@ private:
     /// newly opened connection.
     void on_new_connection(int fd)
     {
+        // Must be non-blocking before the writer flow can see it.
+        FdUtils::set_nonblocking(fd);
         if (fd_ >= 0)
         {
             ::close(fd_);
@@ -170,7 +176,7 @@ public:
     SerialLoggingServer(Service *service, const char *name)
         : FdLoggingServer(service)
     {
-        fd_ = ::open(name, O_WRONLY);
+        fd_ = ::open(name, O_WRONLY | O_NONBLOCK);
         HASSERT(fd_ >= 0);
     }
 };

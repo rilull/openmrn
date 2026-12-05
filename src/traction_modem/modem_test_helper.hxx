@@ -50,8 +50,13 @@ public:
 class MockTrainHwInterface : public ModemTrainHwInterface
 {
 public:
+    MOCK_METHOD2(function_status, void(uint32_t, uint16_t));
     MOCK_METHOD2(output_state, void(uint16_t, uint16_t));
     MOCK_METHOD1(output_restart, void(uint16_t));
+    MOCK_METHOD4(memory_write, MemoryWriteError(
+        uint8_t, uint32_t, Defs::Payload, size_t *));
+    MOCK_METHOD4(memory_read, MemoryReadError(
+        uint8_t, uint32_t, Defs::Payload *, size_t));
 };
 
 /// Base class for tests that handles some of the "link" infrastructure.
@@ -127,7 +132,7 @@ protected:
             EXPECT_CALL(mTxFlow_, send_packet(StartsWith(
                 "\x41\xD2\xC3\x7A\x00\x00\x00\x00"s))).Times(1)
                 .InSequence(s1, s2);
-            link_.start(50);
+            run_x([this]() { link_.start(50); });
             wait_for_main_executor();
         }
         {

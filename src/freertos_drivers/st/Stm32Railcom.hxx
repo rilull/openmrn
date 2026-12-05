@@ -101,6 +101,17 @@ struct RailcomHw
     // (e.g. in hw_preinit).
     static const RailcomDmaChannel DMA[CHANNEL_COUNT];
 
+    // Set to true if direction detection is supported on this board.
+    static constexpr bool HAVE_DIRECTION = true;
+
+    // Clears any activity flags and arms direction detection for all channels
+    // before a cutout window (Channel 1 or Channel 2) begins.
+    static void clear_direction() {}
+
+    // Samples/queries direction bits for all channels at the end of a cutout window.
+    // Bit i corresponds to channel i (1 = West, 0 = East).
+    static uint32_t get_direction() { return 0; }
+
     // Make sure there are enough entries here for all the channels times a few
     // DCC packets.
     static const uint32_t Q_SIZE = 32;
@@ -281,6 +292,10 @@ private:
         HW::enable_measurement(false);
         const bool need_ch1_cutout =
             HW::need_ch1_cutout() || (this->feedbackKey_ < 11000);
+        if (HW::HAVE_DIRECTION && need_ch1_cutout)
+        {
+            HW::clear_direction();
+        }
         for (unsigned i = 0; i < HW::CHANNEL_COUNT; ++i)
         {
             while (LL_USART_IsActiveFlag_RXNE(uart(i)))
@@ -307,9 +322,24 @@ private:
         Debug::RailcomDriverCutout::set(true);
     }
 
-    void middle_cutout() override
+#ifdef STM32G0    
+    // The original version of this function uses an atomic lock which we
+    // really don't need here in this P0 interrupt.
+    static void LL_USART_SetTransferDirection(
+        USART_TypeDef *USARTx, uint32_t TransferDirection)
+    {
+        MODIFY_REG(USARTx->CR1, USART_CR1_RE | USART_CR1_TE, TransferDirection);
+    }
+#endif    
+    
+    void __attribute__((optimize("O3"))) middle_cutout() override
     {
         Debug::RailcomDriverCutout::set(false);
+        uint32_t dir = 0;
+        if (HW::HAVE_DIRECTION)
+        {
+            dir = HW::get_direction();
+        }
         for (unsigned i = 0; i < HW::CHANNEL_COUNT; ++i)
         {
             if (!returnedPackets_[i])
@@ -347,6 +377,19 @@ private:
                 returnedPackets_[i]->ch1Data[0] = 0xF8;
                 returnedPackets_[i]->ch1Size = 1;
             }
+            else if (returnedPackets_[i]->ch1Size)
+            {
+                if (HW::HAVE_DIRECTION)
+                {
+                    returnedPackets_[i]->haveCh1Dir = 1;
+                    returnedPackets_[i]->ch1Dir = (dir >> i) & 1;
+                }
+                else
+                {
+                    returnedPackets_[i]->haveCh1Dir = 0;
+                    returnedPackets_[i]->ch1Dir = 0;
+                }
+            }
 
             // Set up channel 2 reception with DMA.
             dma_ch(i)->CNDTR = 6;
@@ -357,12 +400,21 @@ private:
             LL_USART_ClearFlag_FE(uart(i));
             LL_USART_Enable(uart(i));
         }
+        if (HW::HAVE_DIRECTION)
+        {
+            HW::clear_direction();
+        }
         HW::middle_cutout_hook();
         Debug::RailcomDriverCutout::set(true);
     }
 
     void end_cutout() override
     {
+        uint32_t dir = 0;
+        if (HW::HAVE_DIRECTION)
+        {
+            dir = HW::get_direction();
+        }
         HW::disable_measurement();
         bool have_packets = false;
         for (unsigned i = 0; i < HW::CHANNEL_COUNT; ++i)
@@ -388,6 +440,19 @@ private:
                 if (returnedPackets_[i]->ch2Size < 6)
                 {
                     returnedPackets_[i]->add_ch2_data(0xF8);
+                }
+            }
+            else if (returnedPackets_[i]->ch2Size)
+            {
+                if (HW::HAVE_DIRECTION)
+                {
+                    returnedPackets_[i]->haveCh2Dir = 1;
+                    returnedPackets_[i]->ch2Dir = (dir >> i) & 1;
+                }
+                else
+                {
+                    returnedPackets_[i]->haveCh2Dir = 0;
+                    returnedPackets_[i]->ch2Dir = 0;
                 }
             }
 

@@ -35,6 +35,10 @@
 #ifndef _TRACTION_MODEMTRAINHWINTERFACE_HXX_
 #define _TRACTION_MODEMTRAINHWINTERFACE_HXX_
 
+#include "dcc/Defs.hxx"
+#include "openlcb/MemoryConfig.hxx"
+#include "traction_modem/Defs.hxx"
+
 namespace traction_modem
 {
 
@@ -45,9 +49,80 @@ public:
     /// Output state.
     enum class OutputState : uint16_t
     {
-        ON  = 0x0000, ///< output is on
-        OFF = 0xFFFF, ///< output is off
+        OFF = 0x0000, ///< output is off
+        ON  = 0xFFFF, ///< output is on
     };
+
+    /// Memory write errors.
+    enum class MemoryWriteError : uint16_t
+    {
+        /// no error occurred
+        SUCCESS           = openlcb::Defs::ErrorCodes::ERROR_CODE_OK,
+        /// unsupported address space
+        UNSUPPORTED_SPACE = openlcb::MemoryConfigDefs::ERROR_SPACE_NOT_KNOWN,
+        /// address out of bounds
+        OUT_OF_BOUNDS     = openlcb::MemoryConfigDefs::ERROR_OUT_OF_BOUNDS,
+        /// write to a read only address space
+        READ_ONLY         = openlcb::MemoryConfigDefs::ERROR_WRITE_TO_RO,
+    };
+
+    /// Memory read errors.
+    enum class MemoryReadError : uint16_t
+    {
+        /// no error occurred
+        SUCCESS           = openlcb::Defs::ErrorCodes::ERROR_CODE_OK,
+        /// unsupported address space
+        UNSUPPORTED_SPACE = openlcb::MemoryConfigDefs::ERROR_SPACE_NOT_KNOWN,
+        /// address out of bounds
+        OUT_OF_BOUNDS     = openlcb::MemoryConfigDefs::ERROR_OUT_OF_BOUNDS,
+    };
+
+    /// Called when link transitions to "up" state.
+    virtual void on_link_up()
+    {
+    }
+
+    /// Report the current velocity in response to a query. May also come
+    /// unsolicited.
+    /// @param target commanded (target) velocity (as understood by the decoder,
+    ///        not the modem)
+    /// @param current current velocity (as understood by the decoder, not the
+    ///        modem)
+    virtual void velocity_status(
+        Defs::DCCVelocity target, Defs::DCCVelocity current)
+    {
+    }
+
+    /// Report the status of a function in response to a query. May also come
+    /// unsolicited.
+    /// @param fn function number
+    /// @param value function value (as understood by the decoder, not the
+    ///        modem); for binary functions, 0 is off, 1 is on
+    virtual void function_status(uint32_t fn, uint16_t value)
+    {
+    }
+
+    /// Get the current value of a function.
+    /// @param address function number
+    /// @return current function value
+    virtual uint16_t get_fn(uint32_t address)
+    {
+        return 0;
+    }
+
+    /// Get the legacy (DCC) address of the decoder.
+    /// @return legacy address
+    virtual uint32_t legacy_address()
+    {
+        return 0;
+    }
+
+    /// Get the type of legacy protocol in use.
+    /// @return legacy address type
+    virtual dcc::TrainAddressType legacy_address_type()
+    {
+        return dcc::TrainAddressType::DCC_LONG_ADDRESS;
+    }
 
     /// Set an output state.
     /// @param output output number
@@ -60,6 +135,30 @@ public:
     /// @param output output number
     virtual void output_restart(uint16_t output)
     {
+    }
+
+    /// Handle a memory write request from the decoder to the modem.
+    /// @param space address space
+    /// @param address address offset within the address space
+    /// @param data data to write
+    /// @param size size of the data to write, caller sets to size of the data
+    ///        actually written
+    virtual MemoryWriteError memory_write(
+        uint8_t space, uint32_t address, Defs::Payload data, size_t *size)
+    {
+        *size = 0;
+        return MemoryWriteError::UNSUPPORTED_SPACE;
+    }
+
+    /// Handle a memory read request from the decoder to the modem.
+    /// @param space address space
+    /// @param address address offset within the address space
+    /// @param data location to copy the data to, requested size reserved
+    /// @param size size of the data to read
+    virtual MemoryReadError memory_read(
+        uint8_t space, uint32_t address, Defs::Payload *data, size_t size)
+    {
+        return MemoryReadError::UNSUPPORTED_SPACE;
     }
 };
 
